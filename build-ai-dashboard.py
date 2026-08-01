@@ -14,7 +14,7 @@ SOURCE = Path(
     "/Users/yiting/Library/Containers/com.bytedance.macos.feishu/Data/Downloads/"
     "26年全年分贝通-清洗数据.xlsx"
 )
-MONTHS = [f"{month}月" for month in range(1, 7)]
+MONTHS = [f"{month}月" for month in range(1, 8)]
 TRAVEL_TYPES = {"酒店": "酒店", "国内机票": "机票", "机票": "机票", "火车": "火车"}
 ALL_TYPES = ["机票", "酒店", "火车", "用车"]
 
@@ -63,13 +63,45 @@ def load_quota(path: Path):
                 "4月": values[3],
                 "5月": values[4] / 3,
                 "6月": values[4] / 3,
+                "7月": values[4] / 3,
             },
         }
     return result
 
 
-travel_quota = load_quota(ROOT / "travel-quota.tsv")
-car_quota = load_quota(ROOT / "car-quota.tsv")
+def load_quota_records(kind: str):
+    payload = json.loads((ROOT / "quota-records.json").read_text(encoding="utf-8"))
+    rows = payload[kind]
+    result = {}
+    if kind == "travel":
+        month_fields = ["1月差旅", "2月差旅", "3月差旅", "4月差旅"]
+        quarter_field = "二季度额度（5-7月）"
+    else:
+        month_fields = ["1月用车", "2月用车", "3月用车", "4月用车"]
+        quarter_field = "2季度用车（5-7月）"
+    for row in rows:
+        name = str(row.get("姓名") or "").strip()
+        department = str(row.get("部门") or "")
+        if not name or "AI课堂业务" not in department:
+            continue
+        quarter_monthly = num(row.get(quarter_field)) / 3
+        result[name] = {
+            "group": subgroup(department),
+            "monthly": {
+                "1月": num(row.get(month_fields[0])),
+                "2月": num(row.get(month_fields[1])),
+                "3月": num(row.get(month_fields[2])),
+                "4月": num(row.get(month_fields[3])),
+                "5月": quarter_monthly,
+                "6月": quarter_monthly,
+                "7月": quarter_monthly,
+            },
+        }
+    return result
+
+
+travel_quota = load_quota_records("travel")
+car_quota = load_quota_records("car")
 
 workbook = load_workbook(SOURCE, read_only=True, data_only=True)
 sheet = workbook.active
@@ -108,6 +140,38 @@ for row in sheet.iter_rows(min_row=2, values_only=True):
             "change": "改签" in status,
             "overstandard": str(row[73] or "") == "是",
             "reason": str(row[64] or row[63] or "").strip(),
+        }
+    )
+
+for row in json.loads((ROOT / "july-records.json").read_text(encoding="utf-8")):
+    department = str(row.get("department") or "")
+    source_type = str(row.get("sourceType") or "")
+    expense_type = TRAVEL_TYPES.get(source_type) or ("用车" if source_type == "用车" else None)
+    if "AI课堂业务" not in department or row.get("month") != "7月" or not expense_type:
+        continue
+    name = str(row.get("name") or "").strip()
+    if not name:
+        continue
+    origin = str(row.get("origin") or "").strip()
+    destination = str(row.get("destination") or "").strip()
+    status = str(row.get("status") or "")
+    raw.append(
+        {
+            "month": "7月",
+            "type": expense_type,
+            "name": name,
+            "group": subgroup(department),
+            "amount": round(num(row.get("amount")), 2),
+            "order": str(row.get("order") or ""),
+            "date": "",
+            "origin": origin,
+            "destination": destination,
+            "route": f"{origin}-{destination}" if origin and destination else "",
+            "status": status,
+            "refund": "退票" in status or "退订" in status,
+            "change": "改签" in status,
+            "overstandard": False,
+            "reason": "",
         }
     )
 
@@ -224,7 +288,7 @@ for person in people:
     history = [item["spent"] for item in person["monthly"][:-1] if item["spent"] > 0]
     history_avg = sum(history) / len(history) if history else 0
     if latest > 1500 and history_avg and latest >= history_avg * 1.8:
-        labels.append("6月显著上升")
+        labels.append("7月显著上升")
         score += 2
 
     peer_median = group_medians.get(person["group"], 0)
@@ -404,7 +468,7 @@ summary["perSpender"] = round(summary["spent"] / summary["spenderCount"], 2) if 
 output = {
     "title": "AI课堂业务部-分贝通看板",
     "generatedAt": datetime.now().strftime("%Y-%m-%d %H:%M"),
-    "period": "2026年1–6月",
+    "period": "2026年1–7月",
     "sourceRows": len(raw),
     "summary": summary,
     "monthly": monthly,
