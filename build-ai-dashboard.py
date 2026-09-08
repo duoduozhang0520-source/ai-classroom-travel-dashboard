@@ -14,7 +14,7 @@ SOURCE = Path(
     "/Users/yiting/Library/Containers/com.bytedance.macos.feishu/Data/Downloads/"
     "26年全年分贝通-清洗数据.xlsx"
 )
-MONTHS = [f"{month}月" for month in range(1, 8)]
+MONTHS = [f"{month}月" for month in range(1, 9)]
 TRAVEL_TYPES = {"酒店": "酒店", "国内机票": "机票", "机票": "机票", "火车": "火车"}
 ALL_TYPES = ["机票", "酒店", "火车", "用车"]
 
@@ -76,15 +76,18 @@ def load_quota_records(kind: str):
     if kind == "travel":
         month_fields = ["1月差旅", "2月差旅", "3月差旅", "4月差旅"]
         quarter_field = "二季度额度（5-7月）"
+        third_quarter_field = "3季度额度（8-10月）"
     else:
         month_fields = ["1月用车", "2月用车", "3月用车", "4月用车"]
         quarter_field = "2季度用车（5-7月）"
+        third_quarter_field = "3季度用车（8-10月）"
     for row in rows:
         name = str(row.get("姓名") or "").strip()
         department = str(row.get("部门") or "")
         if not name or "AI课堂业务" not in department:
             continue
         quarter_monthly = num(row.get(quarter_field)) / 3
+        third_quarter_monthly = num(row.get(third_quarter_field)) / 3
         result[name] = {
             "group": subgroup(department),
             "monthly": {
@@ -95,6 +98,7 @@ def load_quota_records(kind: str):
                 "5月": quarter_monthly,
                 "6月": quarter_monthly,
                 "7月": quarter_monthly,
+                "8月": third_quarter_monthly,
             },
         }
     return result
@@ -163,6 +167,46 @@ for row in json.loads((ROOT / "july-records.json").read_text(encoding="utf-8")):
             "group": subgroup(department),
             "amount": round(num(row.get("amount")), 2),
             "order": str(row.get("order") or ""),
+            "date": "",
+            "origin": origin,
+            "destination": destination,
+            "route": f"{origin}-{destination}" if origin and destination else "",
+            "status": status,
+            "refund": "退票" in status or "退订" in status,
+            "change": "改签" in status,
+            "overstandard": False,
+            "reason": "",
+        }
+    )
+
+
+def rich_text(value):
+    if isinstance(value, list):
+        return "".join(str(item.get("text", "")) for item in value if isinstance(item, dict)).strip()
+    return str(value or "").strip()
+
+
+for item in json.loads((ROOT / "august-records.json").read_text(encoding="utf-8")):
+    row = item.get("fields", item)
+    department = rich_text(row.get("预订|下单人层级部门"))
+    source_type = rich_text(row.get("业务线"))
+    expense_type = TRAVEL_TYPES.get(source_type) or ("用车" if source_type == "用车" else None)
+    if "AI课堂业务" not in department or rich_text(row.get("月份")) != "8月" or not expense_type:
+        continue
+    name = rich_text(row.get("预订|下单|用餐人"))
+    if not name:
+        continue
+    origin = rich_text(row.get("出发城市|下单城市|取车城市"))
+    destination = rich_text(row.get("到达城市|入住城市|目的城市|用餐城市|还车城市"))
+    status = rich_text(row.get("机票|订单|支付状态"))
+    raw.append(
+        {
+            "month": "8月",
+            "type": expense_type,
+            "name": name,
+            "group": subgroup(department),
+            "amount": round(num(row.get("企业支付总金额")), 2),
+            "order": str(item.get("record_id") or ""),
             "date": "",
             "origin": origin,
             "destination": destination,
@@ -288,7 +332,7 @@ for person in people:
     history = [item["spent"] for item in person["monthly"][:-1] if item["spent"] > 0]
     history_avg = sum(history) / len(history) if history else 0
     if latest > 1500 and history_avg and latest >= history_avg * 1.8:
-        labels.append("7月显著上升")
+        labels.append("8月显著上升")
         score += 2
 
     peer_median = group_medians.get(person["group"], 0)
@@ -468,7 +512,7 @@ summary["perSpender"] = round(summary["spent"] / summary["spenderCount"], 2) if 
 output = {
     "title": "AI课堂业务部-分贝通看板",
     "generatedAt": datetime.now().strftime("%Y-%m-%d %H:%M"),
-    "period": "2026年1–7月",
+    "period": "2026年1–8月",
     "sourceRows": len(raw),
     "summary": summary,
     "monthly": monthly,
