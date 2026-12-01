@@ -225,6 +225,20 @@ for item in late_records:
         }
     )
 
+# New sales staff inherit the existing ordinary-sales travel standard.
+# First observed expense month is the dashboard start proxy, not a hire date.
+supplemented_quota = {}
+for name in sorted({row["name"] for row in raw} - set(travel_quota)):
+    rows = [row for row in raw if row["name"] == name]
+    first = min(MONTHS.index(row["month"]) for row in rows)
+    if first < 6 or "," in name or "，" in name:
+        continue
+    travel_quota[name] = {
+        "group": rows[0]["group"],
+        "monthly": {month: 3500 if i >= first else 0 for i, month in enumerate(MONTHS)},
+    }
+    supplemented_quota[name] = MONTHS[first]
+
 people_names = sorted(set(travel_quota) | set(car_quota) | {row["name"] for row in raw})
 people = []
 for name in people_names:
@@ -521,6 +535,7 @@ output = {
     "period": "2026年1–11月",
     "sourceRows": len(raw),
     "summary": summary,
+    "supplementedQuota": {"monthlyTravel": 3500, "startMonths": supplemented_quota},
     "monthly": monthly,
     "groups": sorted(groups, key=lambda item: item["priorityScore"], reverse=True),
     "people": people,
