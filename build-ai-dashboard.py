@@ -14,7 +14,7 @@ SOURCE = Path(
     "/Users/yiting/Library/Containers/com.bytedance.macos.feishu/Data/Downloads/"
     "26年全年分贝通-清洗数据.xlsx"
 )
-MONTHS = [f"{month}月" for month in range(1, 11)]
+MONTHS = [f"{month}月" for month in range(1, 12)]
 TRAVEL_TYPES = {"酒店": "酒店", "国内机票": "机票", "机票": "机票", "火车": "火车"}
 ALL_TYPES = ["机票", "酒店", "火车", "用车"]
 
@@ -101,6 +101,7 @@ def load_quota_records(kind: str):
                 "8月": third_quarter_monthly,
                 "9月": third_quarter_monthly,
                 "10月": third_quarter_monthly,
+                "11月": third_quarter_monthly,
             },
         }
     return result
@@ -190,12 +191,13 @@ def rich_text(value):
 
 late_records = json.loads((ROOT / "august-records.json").read_text(encoding="utf-8")) + json.loads((ROOT / "september-records.json").read_text(encoding="utf-8"))
 late_records += json.loads((ROOT / "october-records.json").read_text(encoding="utf-8"))
+late_records += json.loads((ROOT / "november-records.json").read_text())
 for item in late_records:
     row = item.get("fields", item)
     department = rich_text(row.get("预订|下单人层级部门"))
     source_type = rich_text(row.get("业务线"))
     expense_type = TRAVEL_TYPES.get(source_type) or ("用车" if source_type == "用车" else None)
-    if "AI课堂业务" not in department or rich_text(row.get("月份")) not in {"8月", "9月", "10月"} or not expense_type:
+    if "AI课堂业务" not in department or rich_text(row.get("月份")) not in {"8月", "9月", "10月", "11月"} or not expense_type:
         continue
     name = rich_text(row.get("预订|下单|用餐人"))
     if not name:
@@ -336,7 +338,7 @@ for person in people:
     history = [item["spent"] for item in person["monthly"][:-1] if item["spent"] > 0]
     history_avg = sum(history) / len(history) if history else 0
     if latest > 1500 and history_avg and latest >= history_avg * 1.8:
-        labels.append("10月显著上升")
+        labels.append("11月显著上升")
         score += 2
 
     peer_median = group_medians.get(person["group"], 0)
@@ -516,7 +518,7 @@ summary["perSpender"] = round(summary["spent"] / summary["spenderCount"], 2) if 
 output = {
     "title": "AI课堂业务部-分贝通看板",
     "generatedAt": datetime.now().strftime("%Y-%m-%d %H:%M"),
-    "period": "2026年1–10月",
+    "period": "2026年1–11月",
     "sourceRows": len(raw),
     "summary": summary,
     "monthly": monthly,
@@ -527,13 +529,16 @@ output = {
 
 fuel_quota = {"高瑞":1000,"杨乐":1000,"孙涛":1000,"刘艳":1000,"郭小敏":800,"董泊然":900,"马永亮":800,"徐帅":1000,"戴李茜":800,"胡才君":1000,"章菲":400,"孟凡超":200,"赵尊妮":300}
 fuel_groups = dict(zip(fuel_quota, ["山东","湖北","山东","山东","广东","山东","福建","安徽","广东","广东","安徽","江苏","四川"]))
-fuel_rows = json.loads((ROOT / "fuel-october.json").read_text())
+fuel_previous = json.loads((ROOT / "fuel-october.json").read_text())
+fuel_rows = json.loads((ROOT / "fuel-november.json").read_text())
 fuel_people = []
 for name in sorted(set(fuel_quota) | {r["name"] for r in fuel_rows}):
     spent = round(sum(r["amount"] for r in fuel_rows if r["name"] == name), 2)
     quota = fuel_quota.get(name, 0)
-    fuel_people.append({"name":name,"group":fuel_groups.get(name,"其他"),"quota":quota,"spent":spent,"remaining":round(quota-spent,2)})
-output["fuel"] = {"month":"10月","quota":sum(fuel_quota.values()),"spent":round(sum(r["amount"] for r in fuel_rows),2),"records":len(fuel_rows),"people":fuel_people}
+    fuel_people.append({"name":name,"group":fuel_groups.get(name,next((r["group"] for r in fuel_rows if r["name"] == name),"其他")),"quota":quota,"spent":spent,"remaining":round(quota-spent,2)})
+output["fuel"] = {"month":"11月","quota":sum(fuel_quota.values()),"spent":round(sum(r["amount"] for r in fuel_rows),2),"records":len(fuel_rows),"people":fuel_people}
+
+output["fuel"]["cumulativeSpent"] = round(sum(r["amount"] for r in fuel_previous + fuel_rows), 2)
 
 (ROOT / "ai-data.json").write_text(
     json.dumps(output, ensure_ascii=False, separators=(",", ":")),
